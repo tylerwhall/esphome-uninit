@@ -1,0 +1,185 @@
+# s31-uninit - Sonoff S31 (ESP8266/esp12e)
+#
+# An "uninitialised" ESPHome image: meant to be compiled as-is and flashed onto a
+# batch of devices that are not placed yet. Nothing is baked in and nothing is
+# needed to reach it - no secrets.yaml, no API key, no passwords. Every boot the
+# device opens an open access point and waits to be adopted.
+#
+#   Hotspot  s31-uninit-<6hex>   open, no password, up immediately on power-up
+#   Web UI   http://<ip>/        open; also accepts POST /update for firmware uploads
+#   OTA      :8266              esphome upload --device <ip>, no password
+#   API      :6053              no key baked in: the first client to pair installs
+#                               its own key into flash (mDNS advertises api_provisioning)
+#
+# Factory reset without opening the case: unplug/replug 3 times (each within 10s of
+# the previous), or hold the button for 5s. Wipes all preferences - WiFi credentials
+# and any paired API key - and reboots back to the open hotspot.
+#
+# This is a starting point, not a finished config, and it is deliberately wide open:
+# anyone on the hotspot or the LAN can change its network or re-flash it. Replace it
+# with a config of your own once the device is placed. See README.md.
+
+esphome:
+  name: s31-uninit
+  friendly_name: S31 Uninit
+  # One name / hostname / hotspot SSID per unit, so a batch can be on the network at
+  # the same time. The dashboard import pins a name and turns this off for you.
+  name_add_mac_suffix: true
+  min_version: "2025.10.0"
+  # Identity string only: nothing derives the import URL from it. Namespace is the
+  # GitHub owner slug so anyone staring at this in Home Assistant can find the repo.
+  # It surfaces in mDNS TXT and in the API DeviceInfo, alongside the model part, which
+  # stays free of state words and never changes; bump `version` to signal an update.
+  project:
+    name: tylerwhall.s31
+    version: "1.0.0"
+
+# Adopt/update flow: the ESPHome dashboard offers "Import" for devices advertising a
+# project, which materialises this file in the user's config dir so later firmware
+# updates are a re-install from here rather than writing a config from scratch.
+dashboard_import:
+  package_import_url: github://tylerwhall/esphome-uninit/s31.yaml@main
+  import_full_config: true
+
+esp8266:
+  board: esp12e
+  early_pin_init: false
+  # Required for factory_reset.resets_required on esp8266 (the build fails without it).
+  restore_from_flash: true
+
+# --- Recovery paths, no screwdriver -------------------------------------------
+# Unplug/replug 3 times, each within 10s of the previous, to wipe preferences.
+factory_reset:
+  resets_required: 3
+
+# Boot-loop protection: after 10 quick failed boots, runs a minimal setup
+# (API / web server / OTA / captive portal) for 5min instead of the full config, so a
+# bad config can still be replaced over the network.
+safe_mode:
+# ------------------------------------------------------------------------------
+
+api:
+  # No key in the image: it lives in flash and is installed by whichever client adopts
+  # the device, so there is no key to lose and a factory reset clears it. Until then
+  # the API is plaintext on the LAN.
+  encryption: {}
+
+  # 0min disables the "no API client -> reboot" watchdog (15min by default). These
+  # devices have no API client until someone adopts them, so the watchdog would bounce
+  # the hotspot every 15 minutes - mid-captive-portal, or mid firmware upload.
+  reboot_timeout: 0min
+
+ota:
+  - platform: esphome # no password: esphome upload --device <ip> just works
+  # web_server registers its own OTA endpoint (POST /update) automatically.
+
+# AP only: with no station credentials the hotspot and captive portal come up directly
+# in setup(), i.e. immediately on boot, rather than after wifi.ap's 90s fallback timer.
+# The SSID defaults to the device name (including the MAC suffix) and an omitted
+# password means an open network.
+wifi:
+  ap:
+
+captive_portal:
+
+web_server:
+  # v3 dashboard UI. ESPHome embeds it in flash by itself for AP-only configs, so the
+  # UI still loads from the hotspot with no internet uplink.
+  version: 3
+
+logger:
+  baud_rate: 0 # (UART logging interferes with cse7766; use the web UI for logs)
+  logs:
+    sensor: DEBUG
+
+# Device Specific Config
+
+uart:
+  rx_pin: RX
+  baud_rate: 4800
+  parity: EVEN
+
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: True
+    name: "Button"
+    on_press:
+      - switch.toggle: relay
+    # Hold for 5s to factory reset (wipes preferences + any paired API key). The relay
+    # still toggles once on the press. There is no `on_hold:` key; a multi-click
+    # timing is how a long press is detected.
+    on_multi_click:
+      - timing:
+          - ON for at least 5s
+        then:
+          - button.press: factory_reset_btn
+  - platform: status
+    name: "Status"
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+  - platform: cse7766
+    current:
+      name: "Current"
+      accuracy_decimals: 2
+      filters:
+        - throttle_average: 60s
+    voltage:
+      name: "Voltage"
+      accuracy_decimals: 2
+      filters:
+        - throttle_average: 60s
+    power:
+      name: "Power"
+      accuracy_decimals: 2
+      id: my_power
+      filters:
+        - throttle_average: 60s
+    energy:
+      name: "Energy"
+      accuracy_decimals: 2
+      filters:
+        - throttle: 60s
+    apparent_power:
+      name: "Apparent Power"
+      filters:
+        - throttle_average: 60s
+    power_factor:
+      name: "Power Factor"
+      accuracy_decimals: 2
+      filters:
+        - throttle_average: 60s
+
+  - platform: total_daily_energy
+    name: "Daily Energy"
+    power_id: my_power
+    accuracy_decimals: 2
+    restore: true # keep today's total across reboots (needs restore_from_flash)
+
+switch:
+  - platform: gpio
+    name: "Relay"
+    pin: GPIO12
+    id: relay
+    # Unknown appliance behind an unplaced socket: never energize it, and don't click
+    # the relay on every boot.
+    restore_mode: ALWAYS_OFF
+
+button:
+  - platform: factory_reset
+    name: "Factory Reset"
+    id: factory_reset_btn
+
+status_led:
+  pin:
+    number: GPIO13
+    inverted: True
+
+time:
+  - platform: sntp # required for total_daily_energy; does nothing until adopted
+    id: my_time
