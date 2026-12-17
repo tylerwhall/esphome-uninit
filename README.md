@@ -31,7 +31,7 @@ path. Everything after that is over the network.
 
 | | |
 | --- | --- |
-| Hotspot | `s31-uninit-<6hex>`, open, up **immediately** on power-up (AP-only configs skip the 90 s fallback timer) |
+| Hotspot | `s31-uninit`, open, up **immediately** on power-up (AP-only configs skip the 90 s fallback timer) |
 | Web UI | `http://<ip>/`, no login. Also accepts `POST /update` for firmware uploads |
 | OTA | port `8266`, no password — `esphome upload --device <ip>` |
 | API | port `6053`, no key baked in. The first client to pair installs its own key into flash; mDNS advertises `api_provisioning` so Home Assistant and the dashboard offer to do it |
@@ -45,12 +45,15 @@ Either:
   credentials. No rebuild. The device then shows up in Home Assistant on its own and
   installs an API key when it pairs.
 - **Want to own the config:** in the ESPHome dashboard the device appears with an
-  **Import** action. That writes this YAML into your config directory with the name
-  pinned (the MAC suffix is switched off for you, which is what makes normal
-  hostname-based status tracking work again). From then on, firmware updates are a
-  re-install from this repo rather than writing a config from scratch — edit your
-  copy to add WiFi credentials, web/OTA auth, and the `restore_mode` you actually
-  want.
+  **Import** action. That writes this YAML into your config directory under the name you
+  choose. From then on, firmware updates are a re-install from this repo rather than
+  writing a config from scratch — edit your copy to add WiFi credentials, web/OTA auth,
+  and the `restore_mode` you actually want.
+
+Commission **one unit at a time**: every unadopted unit advertises the same hotspot and
+hostname, so with several on the bench tell them apart by IP address. Each also
+advertises its MAC over mDNS and reports it in the API `DeviceInfo` if you need a
+permanent identifier.
 
 Home Assistant can see the project name/version and can tell you an update exists,
 but only an ESPHome dashboard can build and upload firmware.

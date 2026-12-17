@@ -5,7 +5,7 @@
 # needed to reach it - no secrets.yaml, no API key, no passwords. Every boot the
 # device opens an open access point and waits to be adopted.
 #
-#   Hotspot  s31-uninit-<6hex>   open, no password, up immediately on power-up
+#   Hotspot  s31-uninit         open, no password, up immediately on power-up
 #   Web UI   http://<ip>/        open; also accepts POST /update for firmware uploads
 #   OTA      :8266              esphome upload --device <ip>, no password
 #   API      :6053              no key baked in: the first client to pair installs
@@ -22,9 +22,12 @@
 esphome:
   name: s31-uninit
   friendly_name: S31 Uninit
-  # One name / hostname / hotspot SSID per unit, so a batch can be on the network at
-  # the same time. The dashboard import pins a name and turns this off for you.
-  name_add_mac_suffix: true
+  # Deliberately no `name_add_mac_suffix`. It makes the device unresolvable by name:
+  # the address the firmware advertises for itself is built from the plain name
+  # (wifi/__init__.py: `use_address = CORE.name + domain`) while the mDNS/DHCP hostname
+  # carries the suffix (wifi_component_esp8266.cpp: `App.get_name()`), so hostname-based
+  # status tracking can never match. It only pays off when several unadopted units are
+  # powered on at once, which is not the expected workflow - adopt one at a time.
   min_version: "2025.10.0"
   # Identity string only: nothing derives the import URL from it. Namespace is the
   # GitHub owner slug so anyone staring at this in Home Assistant can find the repo.
@@ -75,8 +78,7 @@ ota:
 
 # AP only: with no station credentials the hotspot and captive portal come up directly
 # in setup(), i.e. immediately on boot, rather than after wifi.ap's 90s fallback timer.
-# The SSID defaults to the device name (including the MAC suffix) and an omitted
-# password means an open network.
+# The SSID defaults to the device name and an omitted password means an open network.
 wifi:
   ap:
 
